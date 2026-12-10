@@ -83,6 +83,15 @@ import type {
 /** Anzahl der geplanten Tage: Montag bis Samstag. */
 const DAY_COUNT = 6;
 
+/**
+ * Feste Mindestbreite eines Tages in Pixeln (10rem).
+ *
+ * Aus ihr ergibt sich, wie viele Tage nebeneinander passen: am Handy einer,
+ * am iPad hochkant drei, quer fünf, am PC die ganze Woche. Bleibt Platz übrig,
+ * teilen ihn die sichtbaren Tage unter sich auf — schmaler wird keiner.
+ */
+const DAY_WIDTH = 160;
+
 /** Abwesenheitscodes, unter denen Feiertag und Urlaub im Raster erscheinen. */
 const HOLIDAY_SITE_NUMBER = '040-7';
 const VACATION_SITE_NUMBER = '060-7';
@@ -263,6 +272,7 @@ export default function WeekGrid({
     tradeEntries.some((t) => t.date === saturday.iso);
   const days = readOnly && !saturdayUsed ? allDays.slice(0, DAY_COUNT - 1) : allDays;
 
+
   const load = async () => {
     setLoading(true);
     try {
@@ -334,6 +344,62 @@ export default function WeekGrid({
     }
     if (widest > 0) setNameWidth(Math.ceil(widest));
   }, [nameKey]);
+
+  /**
+   * Wie viele Tage passen nebeneinander? Gemessen wird die Rasterkarte, nicht
+   * das Fenster: Sie ist um den Seitenrand schmaler. Bis zur ersten Messung
+   * gilt die ganze Woche, so wie bisher.
+   */
+  const gridBox = useRef<HTMLDivElement>(null);
+  const [boxWidth, setBoxWidth] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const node = gridBox.current;
+    if (!node) return;
+    setBoxWidth(node.clientWidth);
+    const observer = new ResizeObserver(() => setBoxWidth(node.clientWidth));
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  const visibleCount =
+    boxWidth === null
+      ? days.length
+      : Math.min(days.length, Math.max(1, Math.floor((boxWidth - nameWidth) / DAY_WIDTH)));
+  /** Passt nicht die ganze Woche, blättern die Pfeile tageweise. */
+  const dayMode = visibleCount < days.length;
+
+  /**
+   * Erster sichtbarer Tag innerhalb der Woche. Gespeichert wird der Wunsch,
+   * angezeigt der begrenzte Wert: Ändert sich die Breite oder verschwindet der
+   * Samstag, rutscht das Fenster von selbst an den Rand, ohne dass der Wunsch
+   * verloren geht. Zum Start steht der heutige Tag vorn.
+   */
+  const [dayOffset, setDayOffset] = useState(() => (new Date().getDay() + 6) % 7);
+  const offset = Math.max(0, Math.min(dayOffset, days.length - visibleCount));
+  const shownDays = dayMode ? days.slice(offset, offset + visibleCount) : days;
+
+  /**
+   * Zurück und vor. Am Rand der Woche geht es in die Nachbarwoche: vorwärts
+   * zu deren Montag, rückwärts zu deren letztem Tag. Die Ansicht bleibt dabei
+   * immer innerhalb einer Woche, denn Gewerkzeilen und Hinweise gehören zu
+   * genau einer.
+   */
+  const goPrev = () => {
+    if (dayMode && offset > 0) {
+      setDayOffset(offset - 1);
+      return;
+    }
+    if (dayMode) setDayOffset(DAY_COUNT); // wird auf den letzten Tag begrenzt
+    setWeekStart(subWeeks(weekStart, 1));
+  };
+  const goNext = () => {
+    if (dayMode && offset + visibleCount < days.length) {
+      setDayOffset(offset + 1);
+      return;
+    }
+    if (dayMode) setDayOffset(0);
+    setWeekStart(addWeeks(weekStart, 1));
+  };
 
   const noteOn = (date: string) => notes.find((n) => n.date === date)?.text ?? '';
   const hasNotes = notes.some((n) => n.text.trim().length > 0);
@@ -607,9 +673,22 @@ export default function WeekGrid({
 
   const supply = supplyColumns(sites, plannedBySite);
 
-  const gridTemplate = `${nameWidth}px repeat(${days.length}, minmax(8.5rem, 1fr))`;
+  const gridTemplate = `${nameWidth}px repeat(${shownDays.length}, minmax(${DAY_WIDTH}px, 1fr))`;
 
   const weekLabel = `KW ${format(weekStart, 'I', { locale: de })} · ${format(weekStart, 'dd.MM.')} – ${format(days[days.length - 1].date, 'dd.MM.yyyy')}`;
+
+  /**
+   * Überschrift über dem Raster: im Tagesmodus nur die sichtbaren Tage, damit
+   * am Handy klar ist, welcher Tag gerade gezeigt wird.
+   */
+  const kw = `KW ${format(weekStart, 'I', { locale: de })}`;
+  const first = shownDays[0];
+  const last = shownDays[shownDays.length - 1];
+  const rangeLabel = !dayMode
+    ? `${kw} · ${format(weekStart, 'dd.MM.')} – ${format(weekEnd, 'dd.MM.yyyy')}`
+    : shownDays.length === 1
+      ? `${kw} · ${first.label.slice(0, 2)} ${format(first.date, 'dd.MM.yyyy')}`
+      : `${kw} · ${first.label.slice(0, 2)} ${format(first.date, 'dd.MM.')} – ${last.label.slice(0, 2)} ${format(last.date, 'dd.MM.')}`;
 
   return (
     <div className="space-y-4">
@@ -634,20 +713,19 @@ export default function WeekGrid({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <button
-            onClick={() => setWeekStart(subWeeks(weekStart, 1))}
+            onClick={goPrev}
             className="p-2 bg-gray-100 hover:bg-gray-200 rounded-xl cursor-pointer"
-            aria-label="Vorherige Woche"
+            aria-label={dayMode ? 'Vorheriger Tag' : 'Vorherige Woche'}
           >
             <ChevronLeft size={18} />
           </button>
-          <div className="text-sm font-bold min-w-[13rem] text-center">
-            KW {format(weekStart, 'I', { locale: de })} · {format(weekStart, 'dd.MM.')} –{' '}
-            {format(weekEnd, 'dd.MM.yyyy')}
+          <div className={`text-sm font-bold text-center ${dayMode ? 'min-w-[9rem]' : 'min-w-[13rem]'}`}>
+            {rangeLabel}
           </div>
           <button
-            onClick={() => setWeekStart(addWeeks(weekStart, 1))}
+            onClick={goNext}
             className="p-2 bg-gray-100 hover:bg-gray-200 rounded-xl cursor-pointer"
-            aria-label="Nächste Woche"
+            aria-label={dayMode ? 'Nächster Tag' : 'Nächste Woche'}
           >
             <ChevronRight size={18} />
           </button>
@@ -751,8 +829,11 @@ export default function WeekGrid({
         </span>
       </div>
 
-      <div className="bg-white rounded-3xl shadow-sm border border-[#141414]/5 overflow-x-auto">
-        <div className="min-w-[64rem]">
+      <div
+        ref={gridBox}
+        className="bg-white rounded-3xl shadow-sm border border-[#141414]/5 overflow-x-auto"
+      >
+        <div>
           {/* Kopfzeile */}
           <div className="grid bg-gray-50/80" style={{ gridTemplateColumns: gridTemplate }}>
             {/* Die Namensspalte bleibt beim Querscrollen stehen; nur die Tage
@@ -761,7 +842,7 @@ export default function WeekGrid({
             <div className="sticky left-0 z-20 bg-[#fafbfc] border-r border-[#141414]/5 text-left text-xs font-bold uppercase tracking-wider text-gray-500 p-3">
               Mitarbeiter
             </div>
-            {days.map((day) => (
+            {shownDays.map((day) => (
               <div
                 key={day.iso}
                 className="text-left text-xs font-bold uppercase tracking-wider text-gray-500 p-3"
@@ -784,7 +865,7 @@ export default function WeekGrid({
                   Hinweise
                 </p>
               </div>
-              {days.map((day) => {
+              {shownDays.map((day) => {
                 const note = noteOn(day.iso);
                 return (
                   <div key={day.iso} className="p-2 flex items-center">
@@ -844,7 +925,7 @@ export default function WeekGrid({
                   </div>
                 </div>
 
-                {days.map((day) => {
+                {shownDays.map((day) => {
                   const key = `${employee.id}|${day.iso}`;
                   const cell = cellAssignments(employee.id, day.iso);
                   const isEditing =
@@ -983,7 +1064,7 @@ export default function WeekGrid({
                 )}
               </div>
 
-              {days.map((day) => {
+              {shownDays.map((day) => {
                 const key = `${row.id}|${day.iso}`;
                 const cell = tradeCell(row.id, day.iso);
                 const isEditing = tradeEditing?.rowId === row.id && tradeEditing?.date === day.iso;
