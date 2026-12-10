@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { format, parseISO } from 'date-fns';
 import { de } from 'date-fns/locale';
-import { ChevronDown, ChevronUp, Download, Loader2, Lock, Plus, Trash2, Unlock } from 'lucide-react';
+import { ChevronDown, ChevronUp, Download, FileText, Loader2, Lock, Plus, Trash2, Unlock, X } from 'lucide-react';
 import {
   closeExpenseSettlement,
   deleteExpenseReceipt,
@@ -15,7 +15,7 @@ import {
   type ExpenseReceiptRow,
   type ExpenseSettlementRow,
 } from '../../lib/data.ts';
-import { blobToDataUrl, downloadExpensePdf } from '../../lib/expense-pdf.ts';
+import { blobToDataUrl, buildExpensePdfs, downloadPdfFile, type ExpensePdfFile } from '../../lib/expense-pdf.ts';
 import {
   PAYOUT_KINDS,
   centsToInput,
@@ -277,6 +277,8 @@ export default function ExpensesAdmin({ currentUserId }: { currentUserId: string
   const [closingEmployeeId, setClosingEmployeeId] = useState<string | null>(null);
   const [editId, setEditId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  /** Die fertigen PDFs der zuletzt geöffneten Abrechnung. */
+  const [pdfFiles, setPdfFiles] = useState<{ settlementId: string; files: ExpensePdfFile[] } | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -398,7 +400,16 @@ export default function ExpensesAdmin({ currentUserId }: { currentUserId: string
     }
   };
 
-  const downloadPdf = async (settlement: ExpenseSettlementRow) => {
+  /**
+   * Baut die „Liste der Belege“ und je Beleg ein PDF und zeigt sie zum
+   * einzelnen Herunterladen an. Einzeln, weil das iPad mehrere Downloads auf
+   * einmal oft nicht zulässt.
+   */
+  const openPdfs = async (settlement: ExpenseSettlementRow) => {
+    if (pdfFiles?.settlementId === settlement.id) {
+      setPdfFiles(null);
+      return;
+    }
     setBusyId(settlement.id);
     setError(null);
     try {
@@ -412,17 +423,26 @@ export default function ExpensesAdmin({ currentUserId }: { currentUserId: string
           console.error(photoError);
         }
       }
-      await downloadExpensePdf({
+      const files = await buildExpensePdfs({
         firstName: settlement.employees?.first_name ?? '',
         lastName: settlement.employees?.last_name ?? '',
         settlement,
         receipts: settled,
         photos,
       });
+      setPdfFiles({ settlementId: settlement.id, files });
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setBusyId(null);
+    }
+  };
+
+  /** Alle nacheinander; der Browser fragt dabei evtl. einmal nach. */
+  const downloadAll = async (files: ExpensePdfFile[]) => {
+    for (const file of files) {
+      downloadPdfFile(file);
+      await new Promise((resolve) => setTimeout(resolve, 400));
     }
   };
 
@@ -529,39 +549,70 @@ export default function ExpensesAdmin({ currentUserId }: { currentUserId: string
         <>
           <h4 className="text-sm font-bold text-gray-500 uppercase tracking-wider pt-2">Abrechnungen</h4>
           <div className="bg-white rounded-3xl shadow-sm border border-[#141414]/5 overflow-hidden">
-            {sortedSettlements.map((settlement) => (
-              <div
-                key={settlement.id}
-                className="p-4 flex flex-col sm:flex-row sm:items-center gap-3 border-b border-[#141414]/5 last:border-none"
-              >
-                <div className="flex-1 min-w-0">
-                  <p className="font-semibold text-sm text-gray-900 truncate">
-                    {settlement.employees?.first_name} {settlement.employees?.last_name} · {monthLabel(settlement.month)}
-                  </p>
-                  <p className="text-xs text-gray-500 mt-0.5">
-                    {formatEuro(toCents(settlement.total))} · abgerechnet am{' '}
-                    {format(parseISO(settlement.settled_on), 'dd.MM.yyyy')}
-                  </p>
+            {sortedSettlements.map((settlement) => {
+              const files = pdfFiles?.settlementId === settlement.id ? pdfFiles.files : null;
+              return (
+                <div key={settlement.id} className="border-b border-[#141414]/5 last:border-none">
+                  <div className="p-4 flex flex-col sm:flex-row sm:items-center gap-3">
+                    <div className="flex-1 min-w-0">
+                      <p className="font-semibold text-sm text-gray-900 truncate">
+                        {settlement.employees?.first_name} {settlement.employees?.last_name} · {monthLabel(settlement.month)}
+                      </p>
+                      <p className="text-xs text-gray-500 mt-0.5">
+                        {formatEuro(toCents(settlement.total))} · abgerechnet am{' '}
+                        {format(parseISO(settlement.settled_on), 'dd.MM.yyyy')}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        onClick={() => openPdfs(settlement)}
+                        disabled={busyId === settlement.id}
+                        className="flex items-center gap-1.5 bg-brand-accent1 text-white px-4 py-2.5 rounded-xl text-sm font-bold hover:bg-brand-accent1/90 disabled:opacity-60 cursor-pointer"
+                      >
+                        {busyId === settlement.id ? (
+                          <Loader2 size={16} className="animate-spin" />
+                        ) : files ? (
+                          <X size={16} />
+                        ) : (
+                          <Download size={16} />
+                        )}{' '}
+                        PDFs
+                      </button>
+                      <button
+                        onClick={() => reopen(settlement)}
+                        disabled={busyId === settlement.id}
+                        className="flex items-center gap-1.5 bg-gray-100 text-gray-700 px-4 py-2.5 rounded-xl text-sm font-bold hover:bg-gray-200 disabled:opacity-60 cursor-pointer"
+                        title="Abrechnung zurücknehmen"
+                      >
+                        <Unlock size={16} /> Zurücknehmen
+                      </button>
+                    </div>
+                  </div>
+                  {files && (
+                    <div className="px-4 pb-4 flex flex-wrap gap-2">
+                      {files.map((file) => (
+                        <button
+                          key={file.fileName}
+                          onClick={() => downloadPdfFile(file)}
+                          title={file.fileName}
+                          className="flex items-center gap-1.5 bg-gray-100 text-gray-700 px-3 py-2 rounded-xl text-sm font-semibold hover:bg-gray-200 cursor-pointer"
+                        >
+                          <FileText size={15} /> {file.label}
+                        </button>
+                      ))}
+                      {files.length > 1 && (
+                        <button
+                          onClick={() => downloadAll(files)}
+                          className="flex items-center gap-1.5 text-brand-accent1 px-3 py-2 rounded-xl text-sm font-bold hover:bg-brand-accent1/10 cursor-pointer"
+                        >
+                          <Download size={15} /> Alle herunterladen
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    onClick={() => downloadPdf(settlement)}
-                    disabled={busyId === settlement.id}
-                    className="flex items-center gap-1.5 bg-brand-accent1 text-white px-4 py-2.5 rounded-xl text-sm font-bold hover:bg-brand-accent1/90 disabled:opacity-60 cursor-pointer"
-                  >
-                    {busyId === settlement.id ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />} PDF
-                  </button>
-                  <button
-                    onClick={() => reopen(settlement)}
-                    disabled={busyId === settlement.id}
-                    className="flex items-center gap-1.5 bg-gray-100 text-gray-700 px-4 py-2.5 rounded-xl text-sm font-bold hover:bg-gray-200 disabled:opacity-60 cursor-pointer"
-                    title="Abrechnung zurücknehmen"
-                  >
-                    <Unlock size={16} /> Zurücknehmen
-                  </button>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </>
       )}

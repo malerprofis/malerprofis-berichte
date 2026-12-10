@@ -5,7 +5,8 @@
  * abgerechnet hat. Was dort herauskam, muss hier ebenso herauskommen.
  */
 import {
-  expenseFileName,
+  expenseListFileName,
+  receiptFileName,
   formatAmount,
   formatEuro,
   initials,
@@ -133,8 +134,9 @@ check('Rest bleibt offen', restCents(7093, [{ amount: 70 }]), 93);
 
 // --- Dateiname und Kürzel ---------------------------------------------------
 
-check('Dateiname', expenseFileName('Stumpenhagen', '2026-09-01'), 'Auslagen_Stumpenhagen_09-2026.pdf');
-check('Dateiname ohne Sonderzeichen', expenseFileName('Müller/Meier', '2026-10-01'), 'Auslagen_Müller-Meier_10-2026.pdf');
+check('Dateiname Liste', expenseListFileName('Stumpenhagen', '2026-09-01'), 'Liste der Belege_Stumpenhagen_09-2026.pdf');
+check('Dateiname Beleg', receiptFileName(3, 'Stumpenhagen', '2026-09-01'), 'Beleg 3_Stumpenhagen_09-2026.pdf');
+check('Dateiname ohne Sonderzeichen', receiptFileName(1, 'Müller/Meier', '2026-10-01'), 'Beleg 1_Müller-Meier_10-2026.pdf');
 check('Kürzel', initials('Tim', 'Stumpenhagen'), 'TS');
 
 if (failed > 0) {

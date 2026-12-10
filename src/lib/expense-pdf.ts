@@ -6,6 +6,7 @@ import {
   createPdf,
   loadPdfFonts,
   contentLeft,
+  contentRight,
   contentWidth,
   drawLetterhead,
   drawMeta,
@@ -22,21 +23,26 @@ import {
 } from './pdf/design.ts';
 import { loadPdfLogo } from './pdf/logo.ts';
 import {
-  expenseFileName,
+  expenseListFileName,
   formatAmount,
   initials,
   isEntertainment,
   numberReceipts,
   payoutLabel,
+  receiptFileName,
   restCents,
   sumCents,
   toCents,
 } from './expenses.ts';
 import type { ExpenseReceipt, ExpenseSettlement } from './database.types.ts';
 
+type NumberedReceipt = ExpenseReceipt & { number: number };
+
 /**
- * Das PDF einer Auslagen-Abrechnung: vorne die Tabelle wie in der bisherigen
- * Excel-Vorlage, dahinter je Beleg eine Seite mit seinen Fotos.
+ * Die PDFs einer Auslagen-Abrechnung: die „Liste der Belege“ mit der Tabelle
+ * wie in der bisherigen Excel-Vorlage, und je Beleg ein eigenes PDF mit seinen
+ * Fotos. Einzeln, damit das Büro jeden Beleg auf sein Projekt ziehen kann.
+ * Für die Vorschau im Designer gibt es alles auch in einem Dokument.
  *
  * Wie beim Wochenbericht ohne Zugriff auf Datenbank oder Oberfläche — die
  * Fotos kommen schon geladen herein. Die Gestaltung kommt aus
@@ -109,12 +115,14 @@ function drawEntertainment(doc: jsPDF, receipt: ExpenseReceipt, top: number, d: 
   return y + d.signature.height + 18;
 }
 
-/** Zeichnet die Abrechnung. Ohne Laden, damit der Designer dasselbe zeigt. */
-export function renderExpensePdf(data: ExpensePdfData, logo: PdfLogo, d: PdfDesign = pdfDesign): jsPDF {
-  const doc = createPdf(d);
+function fullNameOf(data: ExpensePdfData): string {
+  return `${data.firstName} ${data.lastName}`.trim();
+}
+
+/** Briefkopf, Kopfdaten und die beiden Tabellen: die „Liste der Belege“. */
+function drawReceiptList(doc: jsPDF, data: ExpensePdfData, receipts: NumberedReceipt[], logo: PdfLogo, d: PdfDesign) {
   const { settlement } = data;
-  const fullName = `${data.firstName} ${data.lastName}`.trim();
-  const receipts = numberReceipts(data.receipts);
+  const fullName = fullNameOf(data);
 
   drawLetterhead(doc, logo, d);
   const metaTop = drawTitle(doc, d.title.expenses, d);
@@ -186,64 +194,123 @@ export function renderExpensePdf(data: ExpensePdfData, logo: PdfLogo, d: PdfDesi
     ],
     columnStyles: { 3: { halign: 'right' as const } },
   });
+}
 
-  // Je Beleg eine eigene Seite, damit das Büro jeden Zettel zuordnen kann.
-  for (const receipt of receipts) {
-    const paths = receipt.photo_paths;
-    const perPage = Math.max(1, Math.round(d.receiptPage.photosPerPage));
-    const pages = Math.max(1, Math.ceil(paths.length / perPage));
-    for (let page = 0; page < pages; page++) {
-      doc.addPage();
-      useText(doc, d, { size: d.receiptPage.titleSize, bold: d.title.bold, color: d.title.color });
-      doc.text(`Beleg Nr. ${receipt.number}${page > 0 ? ' (Fortsetzung)' : ''}`, contentLeft(d), 18);
-      useText(doc, d, { size: d.receiptPage.infoSize });
-      doc.text(
-        `${dateText(receipt.receipt_date)} · ${receipt.vendor} · ${receipt.category} · ${formatAmount(toCents(receipt.gross))} EUR`,
-        contentLeft(d),
-        25,
-        { maxWidth: contentWidth(d) },
-      );
+/**
+ * Die Seiten eines Belegs mit seinen Fotos. Die erste Seite kommt auf die
+ * aktuelle Seite des Dokuments, jede weitere wird angehängt.
+ */
+function drawReceiptPages(doc: jsPDF, data: ExpensePdfData, receipt: NumberedReceipt, d: PdfDesign) {
+  const paths = receipt.photo_paths;
+  const perPage = Math.max(1, Math.round(d.receiptPage.photosPerPage));
+  const pages = Math.max(1, Math.ceil(paths.length / perPage));
+  // Name und Monat stehen mit drauf, weil das PDF allein im Projekt liegt.
+  const owner = `${fullNameOf(data)} · Auslagen ${format(parseISO(data.settlement.month), 'MM/yyyy')}`;
+  for (let page = 0; page < pages; page++) {
+    if (page > 0) doc.addPage();
+    useText(doc, d, { size: d.receiptPage.titleSize, bold: d.title.bold, color: d.title.color });
+    doc.text(`Beleg Nr. ${receipt.number}${page > 0 ? ' (Fortsetzung)' : ''}`, contentLeft(d), 18);
+    useText(doc, d, { size: d.receiptPage.infoSize });
+    doc.text(owner, contentRight(d), 18, { align: 'right' });
+    doc.text(
+      `${dateText(receipt.receipt_date)} · ${receipt.vendor} · ${receipt.category} · ${formatAmount(toCents(receipt.gross))} EUR`,
+      contentLeft(d),
+      25,
+      { maxWidth: contentWidth(d) },
+    );
 
-      // Die Bewirtungsangaben gehören auf die erste Seite des Belegs.
-      const photoTop =
-        page === 0 && isEntertainment(receipt.category) ? drawEntertainment(doc, receipt, PHOTO_TOP, d) : PHOTO_TOP;
-      const onPage = paths.slice(page * perPage, (page + 1) * perPage);
-      // Unten bleibt Platz für eine Fußzeile.
-      const photoBottom = PAGE_HEIGHT - 12;
-      const slotHeight =
-        (photoBottom - photoTop - PHOTO_GAP * Math.max(0, onPage.length - 1)) / Math.max(1, onPage.length);
-      onPage.forEach((path, i) => {
-        const y = photoTop + i * (slotHeight + PHOTO_GAP);
-        const dataUrl = data.photos[path];
-        try {
-          if (!dataUrl) throw new Error(`Foto ${path} fehlt`);
-          drawPhoto(doc, dataUrl, contentLeft(d), y, contentWidth(d), slotHeight);
-        } catch (error) {
-          // Ein kaputtes Foto darf nicht die ganze Abrechnung verhindern.
-          console.error('Belegfoto konnte nicht ins PDF:', error);
-          doc.text('[Foto konnte nicht geladen werden]', contentLeft(d), y + 10);
-        }
-      });
-    }
+    // Die Bewirtungsangaben gehören auf die erste Seite des Belegs.
+    const photoTop =
+      page === 0 && isEntertainment(receipt.category) ? drawEntertainment(doc, receipt, PHOTO_TOP, d) : PHOTO_TOP;
+    const onPage = paths.slice(page * perPage, (page + 1) * perPage);
+    // Unten bleibt Platz für eine Fußzeile.
+    const photoBottom = PAGE_HEIGHT - 12;
+    const slotHeight =
+      (photoBottom - photoTop - PHOTO_GAP * Math.max(0, onPage.length - 1)) / Math.max(1, onPage.length);
+    onPage.forEach((path, i) => {
+      const y = photoTop + i * (slotHeight + PHOTO_GAP);
+      const dataUrl = data.photos[path];
+      try {
+        if (!dataUrl) throw new Error(`Foto ${path} fehlt`);
+        drawPhoto(doc, dataUrl, contentLeft(d), y, contentWidth(d), slotHeight);
+      } catch (error) {
+        // Ein kaputtes Foto darf nicht die ganze Abrechnung verhindern.
+        console.error('Belegfoto konnte nicht ins PDF:', error);
+        doc.text('[Foto konnte nicht geladen werden]', contentLeft(d), y + 10);
+      }
+    });
   }
+}
 
+/** Nur die „Liste der Belege“, ohne Fotos. */
+export function renderReceiptListPdf(data: ExpensePdfData, logo: PdfLogo, d: PdfDesign = pdfDesign): jsPDF {
+  const doc = createPdf(d);
+  drawReceiptList(doc, data, numberReceipts(data.receipts), logo, d);
   finishPages(doc, d);
   return doc;
 }
 
-/** Baut das PDF und gibt es als Blob zurück. */
-export async function buildExpensePdf(data: ExpensePdfData): Promise<Blob> {
-  await loadPdfFonts(pdfDesign);
-  return renderExpensePdf(data, await loadPdfLogo()).output('blob');
+/** Ein Beleg als eigenes PDF, Nummer wie in der Liste. */
+export function renderReceiptPdf(data: ExpensePdfData, receipt: NumberedReceipt, d: PdfDesign = pdfDesign): jsPDF {
+  const doc = createPdf(d);
+  drawReceiptPages(doc, data, receipt, d);
+  finishPages(doc, d);
+  return doc;
 }
 
-/** Baut das PDF und stößt den Download an. */
-export async function downloadExpensePdf(data: ExpensePdfData): Promise<void> {
-  const blob = await buildExpensePdf(data);
-  const url = URL.createObjectURL(blob);
+/**
+ * Liste und alle Belege in einem Dokument — nur für die Vorschau im
+ * PDF-Designer, damit dort alle Seiten auf einen Blick zu sehen sind.
+ */
+export function renderExpensePdf(data: ExpensePdfData, logo: PdfLogo, d: PdfDesign = pdfDesign): jsPDF {
+  const doc = createPdf(d);
+  const receipts = numberReceipts(data.receipts);
+  drawReceiptList(doc, data, receipts, logo, d);
+  for (const receipt of receipts) {
+    doc.addPage();
+    drawReceiptPages(doc, data, receipt, d);
+  }
+  finishPages(doc, d);
+  return doc;
+}
+
+export interface ExpensePdfFile {
+  /** Anzeige in der Oberfläche: „Liste der Belege“, „Beleg 1“ … */
+  label: string;
+  fileName: string;
+  blob: Blob;
+}
+
+/** Baut die „Liste der Belege“ und je Beleg ein PDF, in dieser Reihenfolge. */
+export async function buildExpensePdfs(data: ExpensePdfData): Promise<ExpensePdfFile[]> {
+  await loadPdfFonts(pdfDesign);
+  const logo = await loadPdfLogo();
+  const { lastName } = data;
+  const { month } = data.settlement;
+  const files: ExpensePdfFile[] = [
+    {
+      label: 'Liste der Belege',
+      fileName: expenseListFileName(lastName, month),
+      blob: renderReceiptListPdf(data, logo).output('blob'),
+    },
+  ];
+  for (const receipt of numberReceipts(data.receipts)) {
+    files.push({
+      label: `Beleg ${receipt.number}`,
+      fileName: receiptFileName(receipt.number, lastName, month),
+      blob: renderReceiptPdf(data, receipt).output('blob'),
+    });
+  }
+  return files;
+}
+
+/** Stößt den Download einer fertigen Datei an. */
+export function downloadPdfFile(file: Pick<ExpensePdfFile, 'fileName' | 'blob'>): void {
+  const url = URL.createObjectURL(file.blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = expenseFileName(data.lastName, data.settlement.month);
+  a.download = file.fileName;
   a.click();
-  URL.revokeObjectURL(url);
+  // Später freigeben: Safari bricht sonst manchmal den Download ab.
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }

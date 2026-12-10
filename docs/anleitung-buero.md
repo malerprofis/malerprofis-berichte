@@ -389,15 +389,25 @@ Ist für diese Person der gewählte Monat schon abgerechnet, sagt die App das
 und lässt den Abschluss nicht zu. Dann entweder einen anderen Monat wählen
 oder die bestehende Abrechnung zurücknehmen.
 
-### Die Abrechnung als PDF
+### Die Abrechnung als PDFs
 
-In der Liste **Abrechnungen** liefert **PDF** das vollständige Dokument:
-vorne die Tabelle wie in der bisherigen Excel-Vorlage, dahinter **je Beleg
-eine Seite mit seinen Fotos**. So lässt sich jede Zeile der Tabelle zum Bild
-zurückverfolgen.
+In der Liste **Abrechnungen** baut **PDFs** die Unterlagen als einzelne
+Dateien. Darunter erscheint je Datei ein Knopf:
 
-Der Dateiname folgt den Blattnamen der Vorlage, etwa
-`Auslagen_Stumpenhagen_09-2026.pdf`.
+- **Liste der Belege** — die Tabelle wie in der bisherigen Excel-Vorlage, mit
+  Auszahlungen und Rest.
+- **Beleg 1**, **Beleg 2**, … — je Beleg ein PDF mit seinen Fotos. Die Nummer
+  ist dieselbe wie in der Liste. Oben rechts stehen Name und Monat.
+
+Ein Knopf lädt eine Datei herunter. **Alle herunterladen** lädt alle
+nacheinander. Fragt der Browser dabei, ob er mehrere Dateien laden darf, mit
+**Zulassen** antworten. So lässt sich jeder Beleg einzeln auf sein Projekt
+ziehen.
+
+Die Dateinamen enthalten Name und Monat, etwa
+`Liste der Belege_Stumpenhagen_09-2026.pdf` und
+`Beleg 3_Stumpenhagen_09-2026.pdf`. **PDFs** ein zweites Mal klappt die
+Knöpfe wieder zu.
 
 ### Eine Abrechnung zurücknehmen
 
@@ -791,7 +801,7 @@ Home-Bildschirm" installierten App.
 | Laufend | Abnahmeprotokolle sichten, bei Mängeln die Frist im Blick behalten. |
 | Neue Baustelle | In Projekte anlegen, Adresse vollständig, Pläne hochladen, Vorgaben schreiben. |
 | Baustelle fertig | Archivieren — vorher Pläne sichern, danach das Chat-PDF ablegen. |
-| Monatlich | Auslagen je Mitarbeiter abschließen und das PDF ablegen. |
+| Monatlich | Auslagen je Mitarbeiter abschließen und die PDFs ablegen. |
 | Jahreswechsel | Resturlaub über die Palme nachziehen. |
 
 ### Die wichtigsten Regeln in einem Satz
