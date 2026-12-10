@@ -128,12 +128,17 @@ erscheint nur, wenn dort auch etwas steht.
 
 | Knopf | Wirkung |
 | --- | --- |
-| Pfeil nach links | eine Woche zurück |
-| Pfeil nach rechts | eine Woche vor |
+| Pfeil nach links | einen Tag zurück (am Handy) bzw. eine Woche zurück |
+| Pfeil nach rechts | einen Tag vor (am Handy) bzw. eine Woche vor |
 | Vollbild | Der Plan füllt den Bildschirm — gut fürs Handy im Querformat |
 
-In der Mitte steht immer, welche Woche du gerade ansiehst: die Kalenderwoche
-und das Datum von Montag bis Samstag.
+Die Planung zeigt so viele Tage, wie auf deinen Bildschirm passen: am Handy
+**einen Tag**, am iPad mehrere, am PC die ganze Woche. Passt nicht die ganze
+Woche, springen die Pfeile **tageweise**. Am Ende der Woche geht es mit dem
+Montag der nächsten Woche weiter. Beim Öffnen steht der heutige Tag vorn.
+
+In der Mitte steht immer, was du gerade ansiehst: die Kalenderwoche und die
+sichtbaren Tage.
 
 ### Abwesenheiten im Plan
 

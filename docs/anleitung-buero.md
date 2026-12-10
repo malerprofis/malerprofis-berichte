@@ -103,6 +103,11 @@ hinter dem Menü-Knopf oben rechts.
 > der Maus **und** mit dem Finger ziehen. Am Schreibtisch ist es trotzdem
 > angenehmer: Die Woche passt dort ohne Scrollen auf den Schirm.
 
+> **Die Planung passt sich dem Bildschirm an.** Am Handy steht ein Tag, am iPad
+> hochkant vier, am PC die ganze Woche. Passt nicht die ganze Woche, blättern
+> die Pfeile tageweise. Gezogen werden kann nur auf die Tage, die gerade zu
+> sehen sind.
+
 ## 3. Wochenplanung — die Übersicht
 
 Die Wochenplanung ist das Herzstück. Was hier steht, sehen die Maler sofort,
