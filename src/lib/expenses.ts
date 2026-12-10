@@ -198,11 +198,21 @@ export function numberReceipts<T extends { receipt_date: string; created_at: str
     .map((r, i) => ({ ...r, number: i + 1 }));
 }
 
-/** `Auslagen_Stumpenhagen_09-2026.pdf` — wie die Blattnamen der Excel-Vorlage. */
-export function expenseFileName(lastName: string, month: string): string {
+/** „Stumpenhagen_09-2026“: Name und Monat wie in den Blattnamen der Vorlage. */
+function expenseFileSuffix(lastName: string, month: string): string {
   const [year, mon] = month.split('-');
   const name = (lastName || 'Unbekannt').replace(/[\/:*?"<>|]/g, '-').trim();
-  return `Auslagen_${name}_${mon}-${year}.pdf`;
+  return `${name}_${mon}-${year}`;
+}
+
+/** „Liste der Belege_Stumpenhagen_09-2026.pdf“ */
+export function expenseListFileName(lastName: string, month: string): string {
+  return `Liste der Belege_${expenseFileSuffix(lastName, month)}.pdf`;
+}
+
+/** „Beleg 3_Stumpenhagen_09-2026.pdf“ — Nummer wie in der Liste. */
+export function receiptFileName(number: number, lastName: string, month: string): string {
+  return `Beleg ${number}_${expenseFileSuffix(lastName, month)}.pdf`;
 }
 
 /** Kürzel wie in der Vorlage: „Tim Stumpenhagen“ → „TS“. */
